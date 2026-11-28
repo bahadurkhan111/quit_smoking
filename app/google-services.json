@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "224004491311",
+    "project_id": "smokefree-52213",
+    "storage_bucket": "smokefree-52213.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:224004491311:android:a0998e59beec1cf23c9eda",
+        "android_client_info": {
+          "package_name": "com.spendwise.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "224004491311-fg83fctclg9jkg6i6a5qv3ua2ph7d945.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyADxeB2-Fzype03Q97tim7yFq2W_nRsvr4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "224004491311-fg83fctclg9jkg6i6a5qv3ua2ph7d945.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
