@@ -1,0 +1,141 @@
+package com.spendwise.app.ui.screens
+
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.spendwise.app.MainViewModel
+import com.spendwise.app.data.Fmt
+import com.spendwise.app.ui.components.AppCard
+import com.spendwise.app.ui.components.IconBadge
+import com.spendwise.app.ui.theme.ExpenseRed
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val currency by vm.currency.collectAsState()
+    val theme by vm.themeMode.collectAsState()
+    var confirmClear by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+            Spacer(Modifier.width(4.dp))
+            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        }
+
+        AppCard {
+            Text("Currency", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Fmt.currencies.forEach { (code, symbol) ->
+                    FilterChip(
+                        selected = currency == code,
+                        onClick = { vm.setCurrency(code) },
+                        label = { Text("${symbol.trim()}  $code") },
+                        shape = RoundedCornerShape(50),
+                    )
+                }
+            }
+        }
+
+        AppCard {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                modes.forEachIndexed { i, (key, label) ->
+                    SegmentedButton(
+                        selected = theme == key,
+                        onClick = { vm.setTheme(key) },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = modes.size),
+                    ) { Text(label) }
+                }
+            }
+        }
+
+        AppCard(padding = 8.dp) {
+            SettingRow(Icons.Rounded.FileDownload, Color(0xFF0EA5E9), "Export to CSV", "Share your transactions as a spreadsheet") {
+                val file = vm.exportCsv()
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Export transactions"))
+            }
+            SettingRow(Icons.Rounded.AutoAwesome, Color(0xFFA855F7), "Load demo data", "Six months of sample entries, budgets and goals") {
+                vm.loadSampleData()
+                Toast.makeText(context, "Demo data added", Toast.LENGTH_SHORT).show()
+            }
+            SettingRow(Icons.Rounded.DeleteForever, ExpenseRed, "Clear all data", "Remove every transaction, budget and goal") {
+                confirmClear = true
+            }
+        }
+
+        AppCard(padding = 8.dp) {
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.0", "Your data stays on this device. No account, no tracking.") {}
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all data?") },
+            text = { Text("This permanently deletes all transactions, budgets and goals. It can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.clearAll()
+                    confirmClear = false
+                }) { Text("Delete everything", color = ExpenseRed) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun SettingRow(icon: ImageVector, color: Color, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(icon, color, size = 40.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
