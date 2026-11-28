@@ -1,15 +1,21 @@
 package com.spendwise.app
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -17,12 +23,17 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -32,12 +43,30 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.spendwise.app.data.Txn
 import com.spendwise.app.ui.screens.*
+import com.spendwise.app.ui.theme.HeroGradient
 import com.spendwise.app.ui.theme.SpendwiseTheme
+import kotlinx.coroutines.delay
 
-class MainActivity : ComponentActivity() {
+const val ACTION_ADD = "com.spendwise.app.ADD"
+
+/** Re-lock only after the app has been away this long, so share sheets and pickers don't trigger it. */
+private const val RELOCK_AFTER_MS = 15_000L
+
+class MainActivity : FragmentActivity() {
+    private val locked = mutableStateOf(false)
+    private val openAdd = mutableStateOf(false)
+    private var lastStopped = 0L
+    private var authenticating = false
+
+    private fun lockEnabled(): Boolean =
+        getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(PREF_APP_LOCK, false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        locked.value = lockEnabled()
+        openAdd.value = intent?.action == ACTION_ADD
+
         setContent {
             val vm: MainViewModel = viewModel()
             val mode by vm.themeMode.collectAsState()
@@ -52,7 +81,87 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
             SpendwiseTheme(dark = dark) {
-                SpendwiseApp(vm)
+                if (locked.value) {
+                    LockScreen(onUnlock = ::authenticate)
+                } else {
+                    SpendwiseApp(vm, openAdd = openAdd.value, onAddHandled = { openAdd.value = false })
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_ADD) openAdd.value = true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val away = System.currentTimeMillis() - lastStopped
+        if (lockEnabled() && lastStopped > 0 && away > RELOCK_AFTER_MS && !authenticating) {
+            locked.value = true
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!authenticating) lastStopped = System.currentTimeMillis()
+    }
+
+    private fun authenticate() {
+        if (authenticating) return
+        authenticating = true
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    authenticating = false
+                    locked.value = false
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    authenticating = false
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Spendwise")
+            .setSubtitle("Confirm it's you")
+            .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+            .build()
+        runCatching { prompt.authenticate(info) }.onFailure { authenticating = false }
+    }
+}
+
+@Composable
+private fun LockScreen(onUnlock: () -> Unit) {
+    LaunchedEffect(Unit) {
+        delay(350)
+        onUnlock()
+    }
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+            Box(
+                Modifier.size(88.dp).clip(CircleShape).background(HeroGradient),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Lock, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(40.dp))
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("Spendwise is locked", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Use your fingerprint, face or phone PIN to continue.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(28.dp))
+            Button(onClick = onUnlock, shape = RoundedCornerShape(16.dp), modifier = Modifier.height(52.dp)) {
+                Text("Unlock", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -68,6 +177,8 @@ private val tabs = listOf(
     Tab("insights", "Insights", Icons.Rounded.Insights),
 )
 
+private val tabRoutes = tabs.map { it.route }.toSet()
+
 private fun NavHostController.switchTab(route: String) {
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
@@ -77,7 +188,7 @@ private fun NavHostController.switchTab(route: String) {
 }
 
 @Composable
-fun SpendwiseApp(vm: MainViewModel) {
+fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -89,10 +200,17 @@ fun SpendwiseApp(vm: MainViewModel) {
         sheetOpen = true
     }
 
+    LaunchedEffect(openAdd) {
+        if (openAdd) {
+            openSheet(null)
+            onAddHandled()
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (route != "settings") {
+            if (route == null || route in tabRoutes) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
                     tabs.forEach { tab ->
                         NavigationBarItem(
@@ -138,7 +256,16 @@ fun SpendwiseApp(vm: MainViewModel) {
             composable("budgets") { BudgetsScreen(vm) }
             composable("goals") { GoalsScreen(vm) }
             composable("insights") { InsightsScreen(vm) }
-            composable("settings") { SettingsScreen(vm, onBack = { nav.popBackStack() }) }
+            composable("settings") {
+                SettingsScreen(
+                    vm,
+                    onBack = { nav.popBackStack() },
+                    onCategories = { nav.navigate("categories") },
+                    onRecurring = { nav.navigate("recurring") },
+                )
+            }
+            composable("categories") { CategoriesScreen(vm, onBack = { nav.popBackStack() }) }
+            composable("recurring") { RecurringScreen(vm, onBack = { nav.popBackStack() }) }
         }
     }
 

@@ -19,7 +19,29 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalTaxi
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Train
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import java.text.DecimalFormat
 import java.time.LocalDate
@@ -114,3 +136,80 @@ fun List<Txn>.inMonth(month: YearMonth): List<Txn> =
 
 fun List<Txn>.income(): Double = filter { it.isIncome }.sumOf { it.amount }
 fun List<Txn>.expense(): Double = filter { !it.isIncome }.sumOf { it.amount }
+
+/** How often a recurring transaction repeats. */
+enum class Frequency(val label: String) {
+    DAILY("Daily"), WEEKLY("Weekly"), MONTHLY("Monthly"), YEARLY("Yearly");
+
+    fun next(from: LocalDate, anchorDay: Int): LocalDate = when (this) {
+        DAILY -> from.plusDays(1)
+        WEEKLY -> from.plusWeeks(1)
+        MONTHLY -> from.plusMonths(1).let { it.withDayOfMonth(minOf(anchorDay, it.lengthOfMonth())) }
+        YEARLY -> from.plusYears(1).let { it.withDayOfMonth(minOf(anchorDay, it.lengthOfMonth())) }
+    }
+
+    companion object {
+        fun of(name: String): Frequency = entries.firstOrNull { it.name == name } ?: MONTHLY
+    }
+}
+
+/** Icons people can pick for their own categories. */
+val CategoryIcons: List<Pair<String, ImageVector>> = listOf(
+    "restaurant" to Icons.Rounded.Restaurant, "cafe" to Icons.Rounded.LocalCafe,
+    "grocery" to Icons.Rounded.LocalGroceryStore, "bag" to Icons.Rounded.ShoppingBag,
+    "car" to Icons.Rounded.DirectionsCar, "fuel" to Icons.Rounded.LocalGasStation,
+    "taxi" to Icons.Rounded.LocalTaxi, "train" to Icons.Rounded.Train,
+    "home" to Icons.Rounded.Home, "bolt" to Icons.Rounded.Bolt,
+    "wifi" to Icons.Rounded.Wifi, "phone" to Icons.Rounded.PhoneAndroid,
+    "health" to Icons.Rounded.LocalHospital, "fitness" to Icons.Rounded.FitnessCenter,
+    "spa" to Icons.Rounded.Spa, "clothes" to Icons.Rounded.Checkroom,
+    "school" to Icons.Rounded.School, "child" to Icons.Rounded.ChildCare,
+    "pets" to Icons.Rounded.Pets, "movie" to Icons.Rounded.Movie,
+    "games" to Icons.Rounded.SportsEsports, "flight" to Icons.Rounded.Flight,
+    "gift" to Icons.Rounded.CardGiftcard, "party" to Icons.Rounded.Celebration,
+    "heart" to Icons.Rounded.Favorite, "brush" to Icons.Rounded.Brush,
+    "tools" to Icons.Rounded.Build, "card" to Icons.Rounded.CreditCard,
+    "work" to Icons.Rounded.Work, "laptop" to Icons.Rounded.Laptop,
+    "store" to Icons.Rounded.Storefront, "savings" to Icons.Rounded.Savings,
+    "money" to Icons.Rounded.AttachMoney, "payments" to Icons.Rounded.Payments,
+    "more" to Icons.Rounded.MoreHoriz,
+)
+
+val CategoryColors: List<Color> = listOf(
+    Color(0xFFF97316), Color(0xFFEAB308), Color(0xFF22C55E), Color(0xFF14B8A6),
+    Color(0xFF06B6D4), Color(0xFF3B82F6), Color(0xFF6366F1), Color(0xFF8B5CF6),
+    Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFFEF4444), Color(0xFF64748B),
+)
+
+fun iconFor(key: String): ImageVector = CategoryIcons.firstOrNull { it.first == key }?.second ?: Icons.Rounded.MoreHoriz
+
+/** A category as the UI sees it: built-in or custom. */
+data class Cat(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val color: Color,
+    val income: Boolean,
+    val custom: CustomCategory? = null,
+)
+
+/** Looks up any category key. Custom ones are kept in Compose state so screens update live. */
+object Categories {
+    val builtIn: List<Cat> = TxCategory.entries.map { Cat(it.name, it.label, it.icon, it.color, it.income) }
+    private val fallback = builtIn.first { it.key == TxCategory.OTHER.name }
+
+    private var customList by mutableStateOf<List<Cat>>(emptyList())
+
+    fun setCustom(list: List<CustomCategory>) {
+        customList = list.map { Cat("C${it.id}", it.name, iconFor(it.icon), Color(it.color.toInt()), it.isIncome, it) }
+    }
+
+    fun of(key: String): Cat =
+        builtIn.firstOrNull { it.key == key } ?: customList.firstOrNull { it.key == key } ?: fallback
+
+    val custom: List<Cat> get() = customList
+    val expense: List<Cat> get() = builtIn.filter { !it.income } + customList.filter { !it.income }
+    val income: List<Cat> get() = builtIn.filter { it.income } + customList.filter { it.income }
+}
+
+fun Color.toStoredLong(): Long = this.toArgb().toLong()

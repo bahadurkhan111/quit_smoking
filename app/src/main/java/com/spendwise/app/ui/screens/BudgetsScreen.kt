@@ -21,7 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.spendwise.app.MainViewModel
 import com.spendwise.app.data.Fmt
 import com.spendwise.app.data.OVERALL
-import com.spendwise.app.data.TxCategory
+import com.spendwise.app.data.Cat
+import com.spendwise.app.data.Categories
 import com.spendwise.app.data.expense
 import com.spendwise.app.data.inMonth
 import com.spendwise.app.ui.components.*
@@ -30,7 +31,7 @@ import com.spendwise.app.ui.theme.ExpenseRed
 private sealed interface BudgetEdit {
     data object NewCategory : BudgetEdit
     data object Overall : BudgetEdit
-    data class Existing(val category: TxCategory, val limit: Double) : BudgetEdit
+    data class Existing(val category: Cat, val limit: Double) : BudgetEdit
 }
 
 @Composable
@@ -47,8 +48,8 @@ fun BudgetsScreen(vm: MainViewModel) {
     }
     val overall = budgets.firstOrNull { it.category == OVERALL }
     val catBudgets = budgets.filter { it.category != OVERALL }
-        .map { TxCategory.of(it.category) to it.monthlyLimit }
-        .sortedByDescending { (c, l) -> (spentBy[c.name] ?: 0.0) / l }
+        .map { Categories.of(it.category) to it.monthlyLimit }
+        .sortedByDescending { (c, l) -> (spentBy[c.key] ?: 0.0) / l }
 
     var editing by remember { mutableStateOf<BudgetEdit?>(null) }
 
@@ -114,7 +115,7 @@ fun BudgetsScreen(vm: MainViewModel) {
         item {
             SectionHeader(
                 "Category budgets",
-                action = if (catBudgets.size < TxCategory.expenseCats.size) "Add" else null,
+                action = if (catBudgets.size < Categories.expense.size) "Add" else null,
                 onAction = { editing = BudgetEdit.NewCategory },
             )
         }
@@ -135,8 +136,8 @@ fun BudgetsScreen(vm: MainViewModel) {
                 }
             }
         } else {
-            items(catBudgets, key = { it.first.name }) { (cat, limit) ->
-                val spent = spentBy[cat.name] ?: 0.0
+            items(catBudgets, key = { it.first.key }) { (cat, limit) ->
+                val spent = spentBy[cat.key] ?: 0.0
                 val ratio = if (limit > 0) spent / limit else 0.0
                 val color = budgetColor(ratio, cat.color)
                 AppCard(onClick = { editing = BudgetEdit.Existing(cat, limit) }, padding = 16.dp) {
@@ -180,13 +181,13 @@ fun BudgetsScreen(vm: MainViewModel) {
             val used = catBudgets.map { it.first }.toSet()
             BudgetDialog(
                 title = "New category budget",
-                choices = TxCategory.expenseCats.filter { it !in used },
+                choices = Categories.expense.filter { it !in used },
                 initialCategory = null,
                 initialAmount = null,
                 symbol = Fmt.symbol(currency),
                 onDelete = null,
                 onDismiss = { editing = null },
-                onSave = { c, amt -> c?.let { vm.saveBudget(it.name, amt) }; editing = null },
+                onSave = { c, amt -> c?.let { vm.saveBudget(it.key, amt) }; editing = null },
             )
         }
         is BudgetEdit.Existing -> BudgetDialog(
@@ -195,9 +196,9 @@ fun BudgetsScreen(vm: MainViewModel) {
             initialCategory = e.category,
             initialAmount = e.limit,
             symbol = Fmt.symbol(currency),
-            onDelete = { vm.deleteBudget(e.category.name); editing = null },
+            onDelete = { vm.deleteBudget(e.category.key); editing = null },
             onDismiss = { editing = null },
-            onSave = { _, amt -> vm.saveBudget(e.category.name, amt); editing = null },
+            onSave = { _, amt -> vm.saveBudget(e.category.key, amt); editing = null },
         )
     }
 }
@@ -206,13 +207,13 @@ fun BudgetsScreen(vm: MainViewModel) {
 @Composable
 private fun BudgetDialog(
     title: String,
-    choices: List<TxCategory>?,
-    initialCategory: TxCategory?,
+    choices: List<Cat>?,
+    initialCategory: Cat?,
     initialAmount: Double?,
     symbol: String,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
-    onSave: (TxCategory?, Double) -> Unit,
+    onSave: (Cat?, Double) -> Unit,
 ) {
     var category by remember { mutableStateOf(initialCategory ?: choices?.firstOrNull()) }
     var amount by remember { mutableStateOf(initialAmount?.let { Fmt.plain(it) } ?: "") }

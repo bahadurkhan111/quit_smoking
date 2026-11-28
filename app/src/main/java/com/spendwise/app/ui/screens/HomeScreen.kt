@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.spendwise.app.MainViewModel
 import com.spendwise.app.data.Fmt
 import com.spendwise.app.data.OVERALL
+import com.spendwise.app.data.Categories
 import com.spendwise.app.data.TxCategory
 import com.spendwise.app.data.Txn
 import com.spendwise.app.data.expense
@@ -51,7 +52,7 @@ fun HomeScreen(
     val expense = monthTx.expense()
     val byCategory = remember(monthTx) {
         monthTx.filter { !it.isIncome }
-            .groupBy { TxCategory.of(it.category) }
+            .groupBy { Categories.of(it.category) }
             .mapValues { e -> e.value.sumOf { it.amount } }
             .toList()
             .sortedByDescending { it.second }

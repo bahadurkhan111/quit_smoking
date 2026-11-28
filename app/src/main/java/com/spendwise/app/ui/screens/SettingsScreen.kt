@@ -13,6 +13,13 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,10 +38,11 @@ import com.spendwise.app.ui.theme.ExpenseRed
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onCategories: () -> Unit, onRecurring: () -> Unit) {
     val context = LocalContext.current
     val currency by vm.currency.collectAsState()
     val theme by vm.themeMode.collectAsState()
+    val appLock by vm.appLock.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
 
     Column(
@@ -81,6 +89,38 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         }
 
         AppCard(padding = 8.dp) {
+            SettingRow(Icons.Rounded.Category, Color(0xFFF97316), "Categories", "Create your own with any icon and colour", onClick = onCategories)
+            SettingRow(Icons.Rounded.Repeat, Color(0xFF14B8A6), "Recurring", "Salary, rent and bills that add themselves", onClick = onRecurring)
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBadge(Icons.Rounded.Fingerprint, Color(0xFF6366F1), size = 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("App lock", style = MaterialTheme.typography.titleSmall)
+                    Text("Fingerprint, face or phone PIN to open", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = appLock, onCheckedChange = { on ->
+                    if (!on) {
+                        vm.setAppLock(false)
+                    } else {
+                        val status = BiometricManager.from(context).canAuthenticate(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+                        if (status == BiometricManager.BIOMETRIC_SUCCESS) {
+                            vm.setAppLock(true)
+                        } else {
+                            Toast.makeText(context, "Set a screen lock on your phone first", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                })
+            }
+        }
+
+        AppCard(padding = 8.dp) {
+            SettingRow(Icons.Rounded.Widgets, Color(0xFFEC4899), "Home screen widget", "Long-press your home screen, tap Widgets, find Spendwise") {}
+        }
+
+        AppCard(padding = 8.dp) {
             SettingRow(Icons.Rounded.FileDownload, Color(0xFF0EA5E9), "Export to CSV", "Share your transactions as a spreadsheet") {
                 val file = vm.exportCsv()
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -101,7 +141,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         }
 
         AppCard(padding = 8.dp) {
-            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.0", "Your data stays on this device. No account, no tracking.") {}
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.1", "Your data stays on this device. No account, no tracking.") {}
         }
     }
 

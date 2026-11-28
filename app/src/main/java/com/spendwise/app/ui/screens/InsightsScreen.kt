@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.spendwise.app.MainViewModel
 import com.spendwise.app.data.Fmt
+import com.spendwise.app.data.Categories
 import com.spendwise.app.data.TxCategory
 import com.spendwise.app.data.expense
 import com.spendwise.app.data.inMonth
@@ -60,7 +61,7 @@ fun InsightsScreen(vm: MainViewModel) {
 
     val topCats = remember(monthTx) {
         monthTx.filter { !it.isIncome }
-            .groupBy { TxCategory.of(it.category) }
+            .groupBy { Categories.of(it.category) }
             .mapValues { e -> e.value.sumOf { it.amount } }
             .toList().sortedByDescending { it.second }
     }
@@ -143,7 +144,7 @@ fun InsightsScreen(vm: MainViewModel) {
 
         if (biggest != null) {
             item {
-                val cat = TxCategory.of(biggest.category)
+                val cat = Categories.of(biggest.category)
                 AppCard {
                     Text("Biggest expense", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))

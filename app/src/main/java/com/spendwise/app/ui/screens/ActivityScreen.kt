@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.spendwise.app.MainViewModel
 import com.spendwise.app.data.Fmt
+import com.spendwise.app.data.Categories
 import com.spendwise.app.data.TxCategory
 import com.spendwise.app.data.Txn
 import com.spendwise.app.data.expense
@@ -44,7 +45,7 @@ fun ActivityScreen(vm: MainViewModel, onEdit: (Txn) -> Unit) {
             val q = query.trim()
             val textOk = q.isEmpty() ||
                 t.note.contains(q, ignoreCase = true) ||
-                TxCategory.of(t.category).label.contains(q, ignoreCase = true)
+                Categories.of(t.category).label.contains(q, ignoreCase = true)
             typeOk && textOk
         }
     }

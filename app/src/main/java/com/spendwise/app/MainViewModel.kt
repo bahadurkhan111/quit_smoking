@@ -8,8 +8,13 @@ import com.spendwise.app.data.AppDatabase
 import com.spendwise.app.data.Budget
 import com.spendwise.app.data.Goal
 import com.spendwise.app.data.OVERALL
+import com.spendwise.app.data.Categories
+import com.spendwise.app.data.CustomCategory
+import com.spendwise.app.data.Frequency
+import com.spendwise.app.data.Recurring
 import com.spendwise.app.data.TxCategory
 import com.spendwise.app.data.Txn
+import com.spendwise.app.widget.BalanceWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +24,8 @@ import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.random.Random
+
+const val PREF_APP_LOCK = "app_lock"
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = AppDatabase.get(app).dao()
@@ -31,13 +38,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val goals: StateFlow<List<Goal>> =
         dao.goals().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val recurring: StateFlow<List<Recurring>> =
+        dao.recurring().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val currency = MutableStateFlow(prefs.getString("currency", "PKR") ?: "PKR")
     val themeMode = MutableStateFlow(prefs.getString("theme", "system") ?: "system")
+    val appLock = MutableStateFlow(prefs.getBoolean(PREF_APP_LOCK, false))
     val month = MutableStateFlow(YearMonth.now())
+
+    init {
+        viewModelScope.launch { dao.customCategories().collect { Categories.setCustom(it) } }
+        viewModelScope.launch { postDueRecurring() }
+        // Keep the home screen widget in step with the data.
+        viewModelScope.launch { dao.transactions().collect { BalanceWidget.refresh(getApplication<Application>()) } }
+    }
 
     fun setCurrency(code: String) {
         currency.value = code
         prefs.edit().putString("currency", code).apply()
+        BalanceWidget.refresh(getApplication<Application>())
+    }
+
+    fun setAppLock(enabled: Boolean) {
+        appLock.value = enabled
+        prefs.edit().putBoolean(PREF_APP_LOCK, enabled).apply()
     }
 
     fun setTheme(mode: String) {
@@ -50,6 +74,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveTxn(txn: Txn) = viewModelScope.launch { dao.upsertTxn(txn) }
+
+    /** Saves a new transaction and sets it to repeat from its date onwards. */
+    fun saveRepeatingTxn(txn: Txn, frequency: Frequency) = viewModelScope.launch {
+        dao.upsertTxn(txn)
+        val start = LocalDate.ofEpochDay(txn.date)
+        dao.upsertRecurring(
+            Recurring(
+                amount = txn.amount, isIncome = txn.isIncome, category = txn.category, note = txn.note,
+                frequency = frequency.name,
+                nextDate = frequency.next(start, start.dayOfMonth).toEpochDay(),
+                anchorDay = start.dayOfMonth, active = true,
+            ),
+        )
+        postDueRecurring()
+    }
+
+    fun setRecurringActive(item: Recurring, active: Boolean) = viewModelScope.launch {
+        dao.upsertRecurring(item.copy(active = active))
+        if (active) postDueRecurring()
+    }
+
+    fun deleteRecurring(item: Recurring) = viewModelScope.launch { dao.deleteRecurring(item) }
+
+    /** Posts every recurring transaction that has come due, catching up on missed ones. */
+    private suspend fun postDueRecurring() {
+        val today = LocalDate.now()
+        dao.recurringNow().filter { it.active && it.nextDate <= today.toEpochDay() }.forEach { r ->
+            val freq = Frequency.of(r.frequency)
+            var next = LocalDate.ofEpochDay(r.nextDate)
+            val due = mutableListOf<Txn>()
+            while (!next.isAfter(today) && due.size < 400) {
+                due += Txn(amount = r.amount, isIncome = r.isIncome, category = r.category, note = r.note, date = next.toEpochDay())
+                next = freq.next(next, r.anchorDay)
+            }
+            dao.insertTxns(due)
+            dao.upsertRecurring(r.copy(nextDate = next.toEpochDay()))
+        }
+    }
+
+    /** Creates a custom category and hands back its key once saved. */
+    fun addCategory(category: CustomCategory, onSaved: (String) -> Unit = {}) = viewModelScope.launch {
+        val id = dao.insertCategory(category)
+        onSaved("C$id")
+    }
+
+    fun updateCategory(category: CustomCategory) = viewModelScope.launch { dao.upsertCategory(category) }
+    fun deleteCategory(category: CustomCategory) = viewModelScope.launch { dao.deleteCategory(category) }
     fun deleteTxn(txn: Txn) = viewModelScope.launch { dao.deleteTxn(txn) }
 
     fun saveBudget(category: String, limit: Double) =
@@ -64,6 +135,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.clearTxns()
         dao.clearBudgets()
         dao.clearGoals()
+        dao.clearRecurring()
+        dao.clearCategories()
     }
 
     /** Writes every transaction to a CSV in the cache folder and returns the file. */
@@ -75,7 +148,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val note = t.note.replace("\"", "\"\"")
                 appendLine(
                     "${LocalDate.ofEpochDay(t.date)},${if (t.isIncome) "Income" else "Expense"}," +
-                        "${TxCategory.of(t.category).label},${t.amount},${currency.value},\"$note\"",
+                        "${Categories.of(t.category).label},${t.amount},${currency.value},\"$note\"",
                 )
             }
         }

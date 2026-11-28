@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Spendwise</string>
+    <string name="widget_description">This month\'s balance with a quick add button</string>
 </resources>

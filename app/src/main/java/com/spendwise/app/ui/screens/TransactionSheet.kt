@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,7 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spendwise.app.MainViewModel
 import com.spendwise.app.data.Fmt
-import com.spendwise.app.data.TxCategory
+import com.spendwise.app.data.Categories
+import com.spendwise.app.data.Frequency
 import com.spendwise.app.data.Txn
 import com.spendwise.app.ui.theme.ExpenseRed
 import com.spendwise.app.ui.theme.IncomeGreen
@@ -44,9 +47,10 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
 
     var isIncome by remember { mutableStateOf(existing?.isIncome ?: false) }
     var amount by remember { mutableStateOf(existing?.amount?.let { Fmt.plain(it) } ?: "") }
-    var category by remember {
-        mutableStateOf(existing?.let { TxCategory.of(it.category) } ?: TxCategory.FOOD)
-    }
+    var categoryKey by remember { mutableStateOf(existing?.category ?: "FOOD") }
+    val category = Categories.of(categoryKey)
+    var repeat by remember { mutableStateOf<Frequency?>(null) }
+    var creatingCategory by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var date by remember {
         mutableStateOf(existing?.let { LocalDate.ofEpochDay(it.date) } ?: LocalDate.now())
@@ -59,7 +63,7 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
     }
 
     val accent = if (isIncome) IncomeGreen else ExpenseRed
-    val categories = if (isIncome) TxCategory.incomeCats else TxCategory.expenseCats
+    val categories = if (isIncome) Categories.income else Categories.expense
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -92,7 +96,7 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                     selected = !isIncome,
                     onClick = {
                         isIncome = false
-                        if (category.income) category = TxCategory.FOOD
+                        if (category.income) categoryKey = "FOOD"
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                 ) { Text("Expense") }
@@ -100,7 +104,7 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                     selected = isIncome,
                     onClick = {
                         isIncome = true
-                        if (!category.income) category = TxCategory.SALARY
+                        if (!category.income) categoryKey = "SALARY"
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                 ) { Text("Income") }
@@ -157,7 +161,7 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { category = c }
+                            .clickable { categoryKey = c.key }
                             .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -187,6 +191,26 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         )
                     }
+                }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { creatingCategory = true }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "New category", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("New", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
 
@@ -218,6 +242,22 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                 }
             }
 
+            if (existing == null) {
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Repeat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Repeat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = repeat == null, onClick = { repeat = null }, label = { Text("Never") })
+                    listOf(Frequency.WEEKLY, Frequency.MONTHLY, Frequency.YEARLY).forEach { f ->
+                        FilterChip(selected = repeat == f, onClick = { repeat = f }, label = { Text(f.label) })
+                    }
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
             Button(
                 onClick = {
@@ -225,16 +265,16 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                     if (value == null || value <= 0.0) {
                         amountError = true
                     } else {
-                        vm.saveTxn(
-                            Txn(
-                                id = existing?.id ?: 0,
-                                amount = value,
-                                isIncome = isIncome,
-                                category = category.name,
-                                note = note.trim(),
-                                date = date.toEpochDay(),
-                            ),
+                        val txn = Txn(
+                            id = existing?.id ?: 0,
+                            amount = value,
+                            isIncome = isIncome,
+                            category = category.key,
+                            note = note.trim(),
+                            date = date.toEpochDay(),
                         )
+                        val freq = repeat
+                        if (existing == null && freq != null) vm.saveRepeatingTxn(txn, freq) else vm.saveTxn(txn)
                         close()
                     }
                 },
@@ -244,6 +284,22 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                 Text(if (existing == null) "Add transaction" else "Save changes", style = MaterialTheme.typography.titleMedium)
             }
         }
+    }
+
+    if (creatingCategory) {
+        CategoryDialog(
+            initial = null,
+            defaultIncome = isIncome,
+            onDismiss = { creatingCategory = false },
+            onSave = { c ->
+                creatingCategory = false
+                vm.addCategory(c) { key ->
+                    isIncome = c.isIncome
+                    categoryKey = key
+                }
+            },
+            onDelete = null,
+        )
     }
 
     if (showDatePicker) {

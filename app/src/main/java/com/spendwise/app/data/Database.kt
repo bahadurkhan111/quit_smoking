@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A single income or expense entry. [date] is stored as an epoch day. */
@@ -24,7 +26,7 @@ data class Txn(
     val date: Long,
 )
 
-/** Monthly spending limit. [category] is a TxCategory name, or OVERALL for the total budget. */
+/** Monthly spending limit. [category] is a category key, or OVERALL for the total budget. */
 @Entity(tableName = "budgets")
 data class Budget(
     @PrimaryKey val category: String,
@@ -40,10 +42,40 @@ data class Goal(
     val colorIndex: Int,
 )
 
+/**
+ * A transaction that repeats. [nextDate] (epoch day) is the next one still to be posted.
+ * [anchorDay] keeps monthly and yearly items on the same day of the month.
+ */
+@Entity(tableName = "recurring")
+data class Recurring(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val amount: Double,
+    val isIncome: Boolean,
+    val category: String,
+    val note: String,
+    val frequency: String,
+    val nextDate: Long,
+    val anchorDay: Int,
+    val active: Boolean,
+)
+
+/** A category the user made. Its key in transactions is "C" + id. */
+@Entity(tableName = "custom_categories")
+data class CustomCategory(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val isIncome: Boolean,
+    val icon: String,
+    val color: Long,
+)
+
 @Dao
 interface BudgetDao {
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     fun transactions(): Flow<List<Txn>>
+
+    @Query("SELECT * FROM transactions WHERE date BETWEEN :from AND :to")
+    suspend fun between(from: Long, to: Long): List<Txn>
 
     @Upsert
     suspend fun upsertTxn(txn: Txn)
@@ -72,6 +104,30 @@ interface BudgetDao {
     @Delete
     suspend fun deleteGoal(goal: Goal)
 
+    @Query("SELECT * FROM recurring ORDER BY nextDate")
+    fun recurring(): Flow<List<Recurring>>
+
+    @Query("SELECT * FROM recurring")
+    suspend fun recurringNow(): List<Recurring>
+
+    @Upsert
+    suspend fun upsertRecurring(item: Recurring)
+
+    @Delete
+    suspend fun deleteRecurring(item: Recurring)
+
+    @Query("SELECT * FROM custom_categories ORDER BY name")
+    fun customCategories(): Flow<List<CustomCategory>>
+
+    @Insert
+    suspend fun insertCategory(category: CustomCategory): Long
+
+    @Upsert
+    suspend fun upsertCategory(category: CustomCategory)
+
+    @Delete
+    suspend fun deleteCategory(category: CustomCategory)
+
     @Query("DELETE FROM transactions")
     suspend fun clearTxns()
 
@@ -80,9 +136,38 @@ interface BudgetDao {
 
     @Query("DELETE FROM goals")
     suspend fun clearGoals()
+
+    @Query("DELETE FROM recurring")
+    suspend fun clearRecurring()
+
+    @Query("DELETE FROM custom_categories")
+    suspend fun clearCategories()
 }
 
-@Database(entities = [Txn::class, Budget::class, Goal::class], version = 1, exportSchema = false)
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `recurring` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`amount` REAL NOT NULL, `isIncome` INTEGER NOT NULL, " +
+                "`category` TEXT NOT NULL, `note` TEXT NOT NULL, " +
+                "`frequency` TEXT NOT NULL, `nextDate` INTEGER NOT NULL, " +
+                "`anchorDay` INTEGER NOT NULL, `active` INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `custom_categories` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `isIncome` INTEGER NOT NULL, " +
+                "`icon` TEXT NOT NULL, `color` INTEGER NOT NULL)",
+        )
+    }
+}
+
+@Database(
+    entities = [Txn::class, Budget::class, Goal::class, Recurring::class, CustomCategory::class],
+    version = 2,
+    exportSchema = false,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): BudgetDao
 
@@ -96,7 +181,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "spendwise.db",
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

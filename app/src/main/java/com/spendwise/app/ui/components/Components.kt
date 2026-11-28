@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spendwise.app.data.Fmt
+import com.spendwise.app.data.Categories
 import com.spendwise.app.data.TxCategory
 import com.spendwise.app.data.Txn
 import com.spendwise.app.ui.theme.ExpenseRed
@@ -115,7 +116,7 @@ fun IconBadge(icon: ImageVector, color: Color, size: Dp = 44.dp) {
 
 @Composable
 fun TransactionRow(txn: Txn, currency: String, onClick: () -> Unit) {
-    val cat = TxCategory.of(txn.category)
+    val cat = Categories.of(txn.category)
     Row(
         Modifier
             .fillMaxWidth()
