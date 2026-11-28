@@ -15,6 +15,14 @@ import com.spendwise.app.data.Recurring
 import com.spendwise.app.data.TxCategory
 import com.spendwise.app.data.Txn
 import com.spendwise.app.widget.BalanceWidget
+import com.spendwise.app.data.Backup
+import com.spendwise.app.data.BackupContents
+import com.spendwise.app.data.Rates
+import com.spendwise.app.premium.PremiumManager
+import com.spendwise.app.report.PdfReport
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +36,8 @@ import kotlin.random.Random
 const val PREF_APP_LOCK = "app_lock"
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val dao = AppDatabase.get(app).dao()
+    private val db = AppDatabase.get(app)
+    private val dao = db.dao()
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     val transactions: StateFlow<List<Txn>> =
@@ -45,8 +54,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val themeMode = MutableStateFlow(prefs.getString("theme", "system") ?: "system")
     val appLock = MutableStateFlow(prefs.getBoolean(PREF_APP_LOCK, false))
     val month = MutableStateFlow(YearMonth.now())
+    val lastBackup = MutableStateFlow(prefs.getLong("last_backup", 0L))
 
     init {
+        PremiumManager.start(app)
         viewModelScope.launch { dao.customCategories().collect { Categories.setCustom(it) } }
         viewModelScope.launch { postDueRecurring() }
         // Keep the home screen widget in step with the data.
@@ -139,16 +150,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.clearCategories()
     }
 
+    /** Writes a backup to a file the user picked (Google Drive, Downloads, ...). */
+    suspend fun writeBackup(uri: Uri, password: String?): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val json = Backup.export(db, currency.value, password)
+            getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use {
+                it.write(json.toByteArray(Charsets.UTF_8))
+            }
+            val now = System.currentTimeMillis()
+            prefs.edit().putLong("last_backup", now).apply()
+            lastBackup.value = now
+        }.isSuccess
+    }
+
+    suspend fun restoreBackup(contents: BackupContents) {
+        withContext(Dispatchers.IO) { Backup.restore(db, contents) }
+        setCurrency(contents.currency)
+        postDueRecurring()
+    }
+
+    /** Builds the PDF report for the selected month. */
+    suspend fun buildPdf(): File = withContext(Dispatchers.Default) {
+        PdfReport.build(getApplication<Application>(), month.value, transactions.value, budgets.value, currency.value)
+    }
+
+    /** Value of one unit of [from] in the main currency, or null when offline with no cached rate. */
+    suspend fun rateToMain(from: String): Double? = Rates.rate(getApplication<Application>(), from, currency.value)
+
     /** Writes every transaction to a CSV in the cache folder and returns the file. */
     fun exportCsv(): File {
         val file = File(getApplication<Application>().cacheDir, "spendwise-transactions.csv")
         val rows = buildString {
-            appendLine("Date,Type,Category,Amount,Currency,Note")
+            appendLine("Date,Type,Category,Amount,Currency,Original amount,Original currency,Note")
             transactions.value.forEach { t ->
                 val note = t.note.replace("\"", "\"\"")
                 appendLine(
                     "${LocalDate.ofEpochDay(t.date)},${if (t.isIncome) "Income" else "Expense"}," +
-                        "${Categories.of(t.category).label},${t.amount},${currency.value},\"$note\"",
+                        "${Categories.of(t.category).label},${t.amount},${currency.value}," +
+                        "${if (t.origCurrency.isNotEmpty()) t.origAmount.toString() else ""},${t.origCurrency},\"$note\"",
                 )
             }
         }

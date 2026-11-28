@@ -255,17 +255,21 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
             composable("activity") { ActivityScreen(vm, onEdit = { openSheet(it) }) }
             composable("budgets") { BudgetsScreen(vm) }
             composable("goals") { GoalsScreen(vm) }
-            composable("insights") { InsightsScreen(vm) }
+            composable("insights") { InsightsScreen(vm, onUpgrade = { nav.navigate("premium") }) }
             composable("settings") {
                 SettingsScreen(
                     vm,
                     onBack = { nav.popBackStack() },
                     onCategories = { nav.navigate("categories") },
                     onRecurring = { nav.navigate("recurring") },
+                    onPremium = { nav.navigate("premium") },
+                    onBackup = { nav.navigate("backup") },
                 )
             }
             composable("categories") { CategoriesScreen(vm, onBack = { nav.popBackStack() }) }
             composable("recurring") { RecurringScreen(vm, onBack = { nav.popBackStack() }) }
+            composable("premium") { PremiumScreen(onBack = { nav.popBackStack() }) }
+            composable("backup") { BackupScreen(vm, onBack = { nav.popBackStack() }, onUpgrade = { nav.navigate("premium") }) }
         }
     }
 

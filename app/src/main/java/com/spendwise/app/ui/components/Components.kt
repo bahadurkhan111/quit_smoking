@@ -135,7 +135,8 @@ fun TransactionRow(txn: Txn, currency: String, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${cat.label} · ${LocalDate.ofEpochDay(txn.date).format(Fmt.dayMonth)}",
+                "${cat.label} · ${LocalDate.ofEpochDay(txn.date).format(Fmt.dayMonth)}" +
+                    if (txn.origCurrency.isNotEmpty() && txn.origCurrency != currency) " · ${Fmt.money(txn.origAmount, txn.origCurrency)}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

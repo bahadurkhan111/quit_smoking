@@ -13,6 +13,8 @@ import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,7 +40,11 @@ import kotlin.math.abs
 private data class MonthStat(val month: YearMonth, val income: Double, val expense: Double)
 
 @Composable
-fun InsightsScreen(vm: MainViewModel) {
+fun InsightsScreen(vm: MainViewModel, onUpgrade: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val premium = rememberPremium()
+    var makingPdf by remember { mutableStateOf(false) }
     val txns by vm.transactions.collectAsState()
     val currency by vm.currency.collectAsState()
     val month by vm.month.collectAsState()
@@ -71,7 +77,39 @@ fun InsightsScreen(vm: MainViewModel) {
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenTitle("Insights", subtitle = "Understand your habits") }
+        item {
+            ScreenTitle("Insights", subtitle = "Understand your habits") {
+                FilledTonalButton(
+                    onClick = {
+                        if (!premium) {
+                            onUpgrade()
+                        } else if (!makingPdf) {
+                            makingPdf = true
+                            scope.launch {
+                                val file = runCatching { vm.buildPdf() }.getOrNull()
+                                makingPdf = false
+                                if (file == null) {
+                                    android.widget.Toast.makeText(context, "Couldn't create the report", android.widget.Toast.LENGTH_LONG).show()
+                                } else {
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(send, "Share report"))
+                                }
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.PictureAsPdf, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (makingPdf) "Making…" else "PDF")
+                }
+            }
+        }
         item {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 MonthSelector(month, vm::shiftMonth)

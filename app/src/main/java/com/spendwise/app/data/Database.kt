@@ -24,6 +24,10 @@ data class Txn(
     val category: String,
     val note: String,
     val date: Long,
+    /** Currency the money was actually in, if different from the main one. Empty means the main currency. */
+    val origCurrency: String = "",
+    /** Amount in [origCurrency]. [amount] always holds the value converted to the main currency. */
+    val origAmount: Double = 0.0,
 )
 
 /** Monthly spending limit. [category] is a category key, or OVERALL for the total budget. */
@@ -128,6 +132,33 @@ interface BudgetDao {
     @Delete
     suspend fun deleteCategory(category: CustomCategory)
 
+    @Query("SELECT * FROM transactions")
+    suspend fun allTxns(): List<Txn>
+
+    @Query("SELECT * FROM budgets")
+    suspend fun allBudgets(): List<Budget>
+
+    @Query("SELECT * FROM goals")
+    suspend fun allGoals(): List<Goal>
+
+    @Query("SELECT * FROM custom_categories")
+    suspend fun allCategories(): List<CustomCategory>
+
+    @Upsert
+    suspend fun upsertTxns(list: List<Txn>)
+
+    @Upsert
+    suspend fun upsertBudgets(list: List<Budget>)
+
+    @Upsert
+    suspend fun upsertGoals(list: List<Goal>)
+
+    @Upsert
+    suspend fun upsertRecurringList(list: List<Recurring>)
+
+    @Upsert
+    suspend fun upsertCategories(list: List<CustomCategory>)
+
     @Query("DELETE FROM transactions")
     suspend fun clearTxns()
 
@@ -163,9 +194,16 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `origCurrency` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `origAmount` REAL NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [Txn::class, Budget::class, Goal::class, Recurring::class, CustomCategory::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -181,7 +219,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "spendwise.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

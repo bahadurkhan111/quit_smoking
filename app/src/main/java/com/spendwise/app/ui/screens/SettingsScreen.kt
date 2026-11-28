@@ -13,6 +13,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.foundation.background
+import com.spendwise.app.premium.PREMIUM_ENFORCED
+import com.spendwise.app.ui.theme.HeroGradient
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Repeat
@@ -38,7 +44,14 @@ import com.spendwise.app.ui.theme.ExpenseRed
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onCategories: () -> Unit, onRecurring: () -> Unit) {
+fun SettingsScreen(
+    vm: MainViewModel,
+    onBack: () -> Unit,
+    onCategories: () -> Unit,
+    onRecurring: () -> Unit,
+    onPremium: () -> Unit,
+    onBackup: () -> Unit,
+) {
     val context = LocalContext.current
     val currency by vm.currency.collectAsState()
     val theme by vm.themeMode.collectAsState()
@@ -58,8 +71,37 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onCategories: () -> Un
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
         }
 
+        Surface(
+            onClick = onPremium,
+            shape = RoundedCornerShape(24.dp),
+            color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.background(HeroGradient).padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Star, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Spendwise Premium", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(
+                        if (PREMIUM_ENFORCED) "Backup, multi-currency, PDF reports and more" else "Free during beta. See what's included",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
+            }
+        }
+
         AppCard {
-            Text("Currency", style = MaterialTheme.typography.titleMedium)
+            Text("Main currency", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Totals and budgets use this. You can still log single entries in other currencies.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(12.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Fmt.currencies.forEach { (code, symbol) ->
@@ -121,6 +163,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onCategories: () -> Un
         }
 
         AppCard(padding = 8.dp) {
+            SettingRow(Icons.Rounded.CloudUpload, Color(0xFF0EA5E9), "Backup & restore", "Google Drive or your phone, optionally encrypted", onClick = onBackup)
             SettingRow(Icons.Rounded.FileDownload, Color(0xFF0EA5E9), "Export to CSV", "Share your transactions as a spreadsheet") {
                 val file = vm.exportCsv()
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -141,7 +184,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onCategories: () -> Un
         }
 
         AppCard(padding = 8.dp) {
-            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.1", "Your data stays on this device. No account, no tracking.") {}
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.2", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
         }
     }
 

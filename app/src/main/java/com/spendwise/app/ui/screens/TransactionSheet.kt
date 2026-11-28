@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,7 +47,33 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
     val currency by vm.currency.collectAsState()
 
     var isIncome by remember { mutableStateOf(existing?.isIncome ?: false) }
-    var amount by remember { mutableStateOf(existing?.amount?.let { Fmt.plain(it) } ?: "") }
+    val foreignExisting = existing != null && existing.origCurrency.isNotEmpty() && existing.origCurrency != currency
+    var amount by remember {
+        mutableStateOf(
+            existing?.let { Fmt.plain(if (foreignExisting) it.origAmount else it.amount) } ?: "",
+        )
+    }
+    var txCurrency by remember { mutableStateOf(if (foreignExisting) existing!!.origCurrency else currency) }
+    var rateText by remember {
+        mutableStateOf(if (foreignExisting && existing!!.origAmount > 0) Fmt.plain(existing.amount / existing.origAmount) else "")
+    }
+    var rateState by remember { mutableStateOf("") }
+    var currencyMenu by remember { mutableStateOf(false) }
+    val premium = rememberPremium()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isForeign = txCurrency != currency
+    LaunchedEffect(txCurrency) {
+        if (txCurrency != currency && !(foreignExisting && txCurrency == existing?.origCurrency)) {
+            rateState = "Getting today's rate…"
+            val r = vm.rateToMain(txCurrency)
+            if (r != null) {
+                rateText = String.format(java.util.Locale.US, "%.4f", r).trimEnd('0').trimEnd('.')
+                rateState = ""
+            } else {
+                rateState = "Offline. Type the rate yourself."
+            }
+        }
+    }
     var categoryKey by remember { mutableStateOf(existing?.category ?: "FOOD") }
     val category = Categories.of(categoryKey)
     var repeat by remember { mutableStateOf<Frequency?>(null) }
@@ -113,12 +140,37 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
             Spacer(Modifier.height(20.dp))
             Text("Amount", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    Fmt.symbol(currency).trim(),
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                )
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                if (premium) currencyMenu = true
+                                else android.widget.Toast.makeText(context, "Multi-currency is a Premium feature", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            Fmt.symbol(txCurrency).trim(),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                        )
+                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Change currency", tint = accent)
+                    }
+                    DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
+                        Fmt.currencies.forEach { (code, symbol) ->
+                            DropdownMenuItem(
+                                text = { Text("${symbol.trim()}  $code" + if (code == currency) "  (main)" else "") },
+                                onClick = {
+                                    txCurrency = code
+                                    currencyMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 TextField(
                     value = amount,
@@ -144,6 +196,30 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
             }
             if (amountError) {
                 Text("Enter an amount above zero", color = ExpenseRed, style = MaterialTheme.typography.bodySmall)
+            }
+            if (isForeign) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = rateText,
+                        onValueChange = { v -> if (v.isEmpty() || v.matches(Regex("^\\d{0,9}(\\.\\d{0,6})?$"))) rateText = v },
+                        label = { Text("1 $txCurrency = ? $currency") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    val converted = (amount.toDoubleOrNull() ?: 0.0) * (rateText.toDoubleOrNull() ?: 0.0)
+                    Text(
+                        "≈ " + Fmt.money(converted, currency),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (rateState.isNotEmpty()) {
+                    Text(rateState, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
             Spacer(Modifier.height(20.dp))
@@ -262,12 +338,17 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
             Button(
                 onClick = {
                     val value = amount.toDoubleOrNull()
+                    val rate = if (isForeign) rateText.toDoubleOrNull() else 1.0
                     if (value == null || value <= 0.0) {
                         amountError = true
+                    } else if (rate == null || rate <= 0.0) {
+                        rateState = "Enter the exchange rate to save"
                     } else {
                         val txn = Txn(
                             id = existing?.id ?: 0,
-                            amount = value,
+                            amount = if (isForeign) Math.round(value * rate * 100) / 100.0 else value,
+                            origCurrency = if (isForeign) txCurrency else "",
+                            origAmount = if (isForeign) value else 0.0,
                             isIncome = isIncome,
                             category = category.key,
                             note = note.trim(),
