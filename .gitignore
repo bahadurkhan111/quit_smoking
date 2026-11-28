@@ -6,3 +6,6 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
+
+# Release key (only the encrypted copy is committed)
+app/release-key.jks

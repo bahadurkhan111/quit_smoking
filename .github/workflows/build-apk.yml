@@ -14,9 +14,29 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build
-        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+
+      - name: Unlock release key
+        env:
+          SPENDWISE_KEY_PASSWORD: ${{ secrets.SPENDWISE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SPENDWISE_KEY_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/release-key.jks.enc -out app/release-key.jks -pass env:SPENDWISE_KEY_PASSWORD
+            echo "Release key unlocked"
+          else
+            echo "No SPENDWISE_KEY_PASSWORD secret: building with the debug key"
+          fi
+
+      - name: Build APK and app bundle
+        env:
+          SPENDWISE_KEY_PASSWORD: ${{ secrets.SPENDWISE_KEY_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease bundleRelease --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: spendwise-apk
           path: app/build/outputs/apk/release/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spendwise-playstore-aab
+          path: app/build/outputs/bundle/release/*.aab

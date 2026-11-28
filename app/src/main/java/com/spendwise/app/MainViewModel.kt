@@ -58,6 +58,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         PremiumManager.start(app)
+        com.spendwise.app.auth.AuthManager.start(app)
         viewModelScope.launch { dao.customCategories().collect { Categories.setCustom(it) } }
         viewModelScope.launch { postDueRecurring() }
         // Keep the home screen widget in step with the data.

@@ -5,26 +5,49 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Firebase sign-in switches on when app/google-services.json is present.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+// Release signing: CI decrypts release-key.jks.enc into release-key.jks using the
+// SPENDWISE_KEY_PASSWORD secret. Without it, release builds fall back to the debug key.
+val releaseKey = file("release-key.jks")
+val releasePassword: String? = System.getenv("SPENDWISE_KEY_PASSWORD")
+
 android {
     namespace = "com.spendwise.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.spendwise.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "1.3"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (releaseKey.exists() && releasePassword != null) {
+                storeFile = releaseKey
+                storePassword = releasePassword
+                keyAlias = "spendwise"
+                keyPassword = releasePassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Signed with the debug key so the release APK installs straight away.
-            // Swap in your own keystore before publishing to the Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (releaseKey.exists() && releasePassword != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
@@ -51,6 +74,13 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.android.billingclient:billing-ktx:7.1.1")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

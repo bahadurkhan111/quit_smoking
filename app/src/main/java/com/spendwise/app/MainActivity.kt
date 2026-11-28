@@ -45,6 +45,8 @@ import com.spendwise.app.data.Txn
 import com.spendwise.app.ui.screens.*
 import com.spendwise.app.ui.theme.HeroGradient
 import com.spendwise.app.ui.theme.SpendwiseTheme
+import com.spendwise.app.ui.welcome.AuthScreen
+import com.spendwise.app.ui.welcome.WelcomeFlow
 import kotlinx.coroutines.delay
 
 const val ACTION_ADD = "com.spendwise.app.ADD"
@@ -81,10 +83,15 @@ class MainActivity : FragmentActivity() {
                 onDispose { }
             }
             SpendwiseTheme(dark = dark) {
-                if (locked.value) {
-                    LockScreen(onUnlock = ::authenticate)
-                } else {
-                    SpendwiseApp(vm, openAdd = openAdd.value, onAddHandled = { openAdd.value = false })
+                val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
+                var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarding_done", false)) }
+                when {
+                    locked.value -> LockScreen(onUnlock = ::authenticate)
+                    !onboarded -> WelcomeFlow(onFinished = {
+                        prefs.edit().putBoolean("onboarding_done", true).apply()
+                        onboarded = true
+                    })
+                    else -> SpendwiseApp(vm, openAdd = openAdd.value, onAddHandled = { openAdd.value = false })
                 }
             }
         }
@@ -194,6 +201,7 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
     val route = backStack?.destination?.route
 
     var sheetOpen by remember { mutableStateOf(false) }
+    var showAuth by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Txn?>(null) }
     val openSheet: (Txn?) -> Unit = { txn ->
         editing = txn
@@ -207,6 +215,7 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -264,6 +273,7 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
                     onRecurring = { nav.navigate("recurring") },
                     onPremium = { nav.navigate("premium") },
                     onBackup = { nav.navigate("backup") },
+                    onAccount = { showAuth = true },
                 )
             }
             composable("categories") { CategoriesScreen(vm, onBack = { nav.popBackStack() }) }
@@ -275,5 +285,15 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
 
     if (sheetOpen) {
         TransactionSheet(vm = vm, existing = editing, onDismiss = { sheetOpen = false })
+    }
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = showAuth,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 4 },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 4 },
+    ) {
+        androidx.activity.compose.BackHandler { showAuth = false }
+        AuthScreen(onDone = { showAuth = false })
+    }
     }
 }

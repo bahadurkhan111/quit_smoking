@@ -51,7 +51,9 @@ fun SettingsScreen(
     onRecurring: () -> Unit,
     onPremium: () -> Unit,
     onBackup: () -> Unit,
+    onAccount: () -> Unit,
 ) {
+    val account by com.spendwise.app.auth.AuthManager.user.collectAsState()
     val context = LocalContext.current
     val currency by vm.currency.collectAsState()
     val theme by vm.themeMode.collectAsState()
@@ -69,6 +71,36 @@ fun SettingsScreen(
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
             Spacer(Modifier.width(4.dp))
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        }
+
+        AppCard(onClick = if (account == null) onAccount else null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val user = account
+                Box(
+                    Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(HeroGradient),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        user?.name?.firstOrNull()?.uppercase() ?: "?",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(user?.name ?: "Not signed in", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        user?.email ?: "Optional. Your data stays on this phone either way.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (user == null) {
+                    FilledTonalButton(onClick = onAccount, shape = RoundedCornerShape(12.dp)) { Text("Sign in") }
+                } else {
+                    TextButton(onClick = { com.spendwise.app.auth.AuthManager.signOut() }) { Text("Sign out") }
+                }
+            }
         }
 
         Surface(
@@ -184,7 +216,7 @@ fun SettingsScreen(
         }
 
         AppCard(padding = 8.dp) {
-            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.2", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.3", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
         }
     }
 
