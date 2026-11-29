@@ -73,6 +73,40 @@ data class CustomCategory(
     val color: Long,
 )
 
+/** Money lent to or borrowed from someone. [lent] true means they owe you. */
+@Entity(tableName = "debts")
+data class Debt(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    val amount: Double,
+    val repaid: Double,
+    val lent: Boolean,
+    val note: String,
+    /** Epoch day, or 0 for no due date. */
+    val dueDate: Long,
+    val createdAt: Long,
+    val settled: Boolean,
+)
+
+/** A rotating savings committee (BC): everyone pays monthly, one member takes the pot each month. */
+@Entity(tableName = "committees")
+data class Committee(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val monthly: Double,
+    val members: Int,
+    /** First month of the committee, as "yyyy-MM". */
+    val startMonth: String,
+    /** Which month (1 = first) the pot is yours. */
+    val myTurn: Int,
+    /** Day of the month payments are due. */
+    val payDay: Int,
+    val paidCount: Int,
+    /** Last month a payment was marked, as "yyyy-MM", or empty. */
+    val lastPaid: String,
+    val payoutReceived: Boolean,
+)
+
 @Dao
 interface BudgetDao {
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
@@ -159,6 +193,42 @@ interface BudgetDao {
     @Upsert
     suspend fun upsertCategories(list: List<CustomCategory>)
 
+    @Query("SELECT * FROM debts ORDER BY settled, CASE WHEN dueDate = 0 THEN 1 ELSE 0 END, dueDate, id DESC")
+    fun debts(): Flow<List<Debt>>
+
+    @Query("SELECT * FROM debts")
+    suspend fun allDebts(): List<Debt>
+
+    @Upsert
+    suspend fun upsertDebt(debt: Debt)
+
+    @Upsert
+    suspend fun upsertDebts(list: List<Debt>)
+
+    @Delete
+    suspend fun deleteDebt(debt: Debt)
+
+    @Query("SELECT * FROM committees ORDER BY id")
+    fun committees(): Flow<List<Committee>>
+
+    @Query("SELECT * FROM committees")
+    suspend fun allCommittees(): List<Committee>
+
+    @Upsert
+    suspend fun upsertCommittee(c: Committee)
+
+    @Upsert
+    suspend fun upsertCommittees(list: List<Committee>)
+
+    @Delete
+    suspend fun deleteCommittee(c: Committee)
+
+    @Query("DELETE FROM debts")
+    suspend fun clearDebts()
+
+    @Query("DELETE FROM committees")
+    suspend fun clearCommittees()
+
     @Query("DELETE FROM transactions")
     suspend fun clearTxns()
 
@@ -201,9 +271,28 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `debts` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, " +
+                "`amount` REAL NOT NULL, `repaid` REAL NOT NULL, `lent` INTEGER NOT NULL, " +
+                "`note` TEXT NOT NULL, `dueDate` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "`settled` INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `committees` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`monthly` REAL NOT NULL, `members` INTEGER NOT NULL, `startMonth` TEXT NOT NULL, " +
+                "`myTurn` INTEGER NOT NULL, `payDay` INTEGER NOT NULL, `paidCount` INTEGER NOT NULL, " +
+                "`lastPaid` TEXT NOT NULL, `payoutReceived` INTEGER NOT NULL)",
+        )
+    }
+}
+
 @Database(
-    entities = [Txn::class, Budget::class, Goal::class, Recurring::class, CustomCategory::class],
-    version = 3,
+    entities = [Txn::class, Budget::class, Goal::class, Recurring::class, CustomCategory::class, Debt::class, Committee::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -219,7 +308,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "spendwise.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

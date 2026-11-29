@@ -31,7 +31,7 @@ import com.spendwise.app.ui.theme.HeroGradient
 import com.spendwise.app.ui.theme.IncomeGreen
 
 @Composable
-fun GoalsScreen(vm: MainViewModel) {
+fun GoalsScreen(vm: MainViewModel, showTitle: Boolean = true) {
     val goals by vm.goals.collectAsState()
     val currency by vm.currency.collectAsState()
     var creating by remember { mutableStateOf(false) }
@@ -45,8 +45,15 @@ fun GoalsScreen(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            ScreenTitle("Goals", subtitle = "Save for what matters") {
-                FilledIconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "New goal") }
+            if (showTitle) {
+                ScreenTitle("Goals", subtitle = "Save for what matters") {
+                    FilledIconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "New goal") }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Savings goals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    FilledIconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "New goal") }
+                }
             }
         }
         if (goals.isNotEmpty()) {

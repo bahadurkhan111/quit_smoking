@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -58,6 +59,10 @@ fun SettingsScreen(
     val currency by vm.currency.collectAsState()
     val theme by vm.themeMode.collectAsState()
     val appLock by vm.appLock.collectAsState()
+    val remindersOn by vm.reminders.collectAsState()
+    val notifyLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted -> vm.setReminders(granted) }
     var confirmClear by remember { mutableStateOf(false) }
 
     Column(
@@ -191,6 +196,21 @@ fun SettingsScreen(
         }
 
         AppCard(padding = 8.dp) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(Icons.Rounded.NotificationsActive, Color(0xFFF59E0B), size = 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Reminders", style = MaterialTheme.typography.titleSmall)
+                    Text("Bills, debts and committee days, each morning", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = remindersOn, onCheckedChange = { on ->
+                    if (on && !com.spendwise.app.reminders.Reminders.canNotify(context) && android.os.Build.VERSION.SDK_INT >= 33) {
+                        notifyLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        vm.setReminders(on)
+                    }
+                })
+            }
             SettingRow(Icons.Rounded.Widgets, Color(0xFFEC4899), "Home screen widget", "Long-press your home screen, tap Widgets, find Spendwise") {}
         }
 
@@ -216,7 +236,7 @@ fun SettingsScreen(
         }
 
         AppCard(padding = 8.dp) {
-            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.4", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.5", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
         }
     }
 

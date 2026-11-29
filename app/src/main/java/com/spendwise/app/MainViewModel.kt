@@ -49,6 +49,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val recurring: StateFlow<List<Recurring>> =
         dao.recurring().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val debts: StateFlow<List<com.spendwise.app.data.Debt>> =
+        dao.debts().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val committees: StateFlow<List<com.spendwise.app.data.Committee>> =
+        dao.committees().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val reminders = MutableStateFlow(prefs.getBoolean(com.spendwise.app.reminders.PREF_REMINDERS, true))
 
     val currency = MutableStateFlow(prefs.getString("currency", "PKR") ?: "PKR")
     val themeMode = MutableStateFlow(prefs.getString("theme", "system") ?: "system")
@@ -59,6 +64,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         PremiumManager.start(app)
         com.spendwise.app.auth.AuthManager.start(app)
+        if (reminders.value) com.spendwise.app.reminders.Reminders.schedule(app)
         viewModelScope.launch { dao.customCategories().collect { Categories.setCustom(it) } }
         viewModelScope.launch { postDueRecurring() }
         // Keep the home screen widget in step with the data.
@@ -110,19 +116,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteRecurring(item: Recurring) = viewModelScope.launch { dao.deleteRecurring(item) }
 
     /** Posts every recurring transaction that has come due, catching up on missed ones. */
-    private suspend fun postDueRecurring() {
-        val today = LocalDate.now()
-        dao.recurringNow().filter { it.active && it.nextDate <= today.toEpochDay() }.forEach { r ->
-            val freq = Frequency.of(r.frequency)
-            var next = LocalDate.ofEpochDay(r.nextDate)
-            val due = mutableListOf<Txn>()
-            while (!next.isAfter(today) && due.size < 400) {
-                due += Txn(amount = r.amount, isIncome = r.isIncome, category = r.category, note = r.note, date = next.toEpochDay())
-                next = freq.next(next, r.anchorDay)
-            }
-            dao.insertTxns(due)
-            dao.upsertRecurring(r.copy(nextDate = next.toEpochDay()))
+    private suspend fun postDueRecurring() = com.spendwise.app.data.RecurringEngine.postDue(dao)
+
+    // ---- debts ----
+
+    fun saveDebt(debt: com.spendwise.app.data.Debt) = viewModelScope.launch { dao.upsertDebt(debt) }
+    fun deleteDebt(debt: com.spendwise.app.data.Debt) = viewModelScope.launch { dao.deleteDebt(debt) }
+
+    /** Records a repayment; settles the debt automatically once fully repaid. */
+    fun repayDebt(debt: com.spendwise.app.data.Debt, amount: Double) = viewModelScope.launch {
+        val repaid = (debt.repaid + amount).coerceAtMost(debt.amount)
+        dao.upsertDebt(debt.copy(repaid = repaid, settled = repaid >= debt.amount - 0.005))
+    }
+
+    // ---- committees ----
+
+    fun saveCommittee(c: com.spendwise.app.data.Committee) = viewModelScope.launch { dao.upsertCommittee(c) }
+    fun deleteCommittee(c: com.spendwise.app.data.Committee) = viewModelScope.launch { dao.deleteCommittee(c) }
+
+    /** Marks this month's committee payment, optionally adding it as an expense. */
+    fun payCommittee(c: com.spendwise.app.data.Committee, addTransaction: Boolean) = viewModelScope.launch {
+        dao.upsertCommittee(c.copy(paidCount = (c.paidCount + 1).coerceAtMost(c.members), lastPaid = YearMonth.now().toString()))
+        if (addTransaction) {
+            dao.upsertTxn(
+                Txn(amount = c.monthly, isIncome = false, category = TxCategory.COMMITTEE.name, note = c.name, date = LocalDate.now().toEpochDay()),
+            )
         }
+    }
+
+    /** Marks the committee pot as received, optionally adding it as income. */
+    fun receiveCommittee(c: com.spendwise.app.data.Committee, addTransaction: Boolean) = viewModelScope.launch {
+        dao.upsertCommittee(c.copy(payoutReceived = true))
+        if (addTransaction) {
+            dao.upsertTxn(
+                Txn(amount = c.monthly * c.members, isIncome = true, category = TxCategory.COMMITTEE_IN.name, note = "${c.name} payout", date = LocalDate.now().toEpochDay()),
+            )
+        }
+    }
+
+    // ---- reminders ----
+
+    fun setReminders(enabled: Boolean) {
+        reminders.value = enabled
+        prefs.edit().putBoolean(com.spendwise.app.reminders.PREF_REMINDERS, enabled).apply()
+        val app = getApplication<Application>()
+        if (enabled) com.spendwise.app.reminders.Reminders.schedule(app) else com.spendwise.app.reminders.Reminders.cancel(app)
     }
 
     /** Creates a custom category and hands back its key once saved. */
@@ -149,6 +187,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.clearGoals()
         dao.clearRecurring()
         dao.clearCategories()
+        dao.clearDebts()
+        dao.clearCommittees()
     }
 
     /** Writes a backup to a file the user picked (Google Drive, Downloads, ...). */

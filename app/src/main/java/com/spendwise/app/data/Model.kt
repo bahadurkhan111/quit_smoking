@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -69,13 +70,15 @@ enum class TxCategory(
     TRAVEL("Travel", Icons.Rounded.Flight, Color(0xFF0EA5E9), false),
     GIFTS("Gifts", Icons.Rounded.CardGiftcard, Color(0xFFF43F5E), false),
     OTHER("Other", Icons.Rounded.MoreHoriz, Color(0xFF64748B), false),
+    COMMITTEE("Committee", Icons.Rounded.Groups, Color(0xFF0891B2), false),
 
     SALARY("Salary", Icons.Rounded.Payments, Color(0xFF16A34A), true),
     FREELANCE("Freelance", Icons.Rounded.Laptop, Color(0xFF0D9488), true),
     BUSINESS("Business", Icons.Rounded.Storefront, Color(0xFF2563EB), true),
     INVESTMENT("Investments", Icons.Rounded.Savings, Color(0xFF7C3AED), true),
     GIFT_IN("Gift", Icons.Rounded.Redeem, Color(0xFFDB2777), true),
-    OTHER_IN("Other", Icons.Rounded.AttachMoney, Color(0xFF65A30D), true);
+    OTHER_IN("Other", Icons.Rounded.AttachMoney, Color(0xFF65A30D), true),
+    COMMITTEE_IN("Committee payout", Icons.Rounded.Groups, Color(0xFF0891B2), true);
 
     companion object {
         fun of(name: String): TxCategory = entries.firstOrNull { it.name == name } ?: OTHER
@@ -213,3 +216,16 @@ object Categories {
 }
 
 fun Color.toStoredLong(): Long = this.toArgb().toLong()
+
+// ---- committee schedule helpers ----
+
+fun Committee.start(): YearMonth = runCatching { YearMonth.parse(startMonth) }.getOrDefault(YearMonth.now())
+
+/** 1-based month of the committee that [month] falls in (can be < 1 before it starts or > members after). */
+fun Committee.monthNumber(month: YearMonth = YearMonth.now()): Int =
+    (java.time.temporal.ChronoUnit.MONTHS.between(start(), month) + 1).toInt()
+
+fun Committee.payoutMonth(): YearMonth = start().plusMonths((myTurn - 1).toLong())
+fun Committee.pot(): Double = monthly * members
+fun Committee.paidThisMonth(): Boolean = lastPaid == YearMonth.now().toString()
+fun Committee.finished(): Boolean = paidCount >= members && payoutReceived

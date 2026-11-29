@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -180,7 +181,7 @@ private val tabs = listOf(
     Tab("home", "Home", Icons.Rounded.Home),
     Tab("activity", "Activity", Icons.Rounded.ReceiptLong),
     Tab("budgets", "Budgets", Icons.Rounded.AccountBalanceWallet),
-    Tab("goals", "Goals", Icons.Rounded.Flag),
+    Tab("goals", "Plans", Icons.Rounded.Flag),
     Tab("insights", "Insights", Icons.Rounded.Insights),
 )
 
@@ -203,9 +204,26 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
     var sheetOpen by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Txn?>(null) }
+    var voiceStart by remember { mutableStateOf(false) }
     val openSheet: (Txn?) -> Unit = { txn ->
         editing = txn
+        voiceStart = false
         sheetOpen = true
+    }
+
+    // Ask once for notification permission (Android 13+) so reminders can be shown.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notifications", false) &&
+            !com.spendwise.app.reminders.Reminders.canNotify(context)
+        ) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     LaunchedEffect(openAdd) {
@@ -234,6 +252,17 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
         },
         floatingActionButton = {
             if (route == "home" || route == "activity") {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        editing = null
+                        voiceStart = true
+                        sheetOpen = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                ) { Icon(androidx.compose.material.icons.Icons.Rounded.Mic, contentDescription = "Add by voice") }
                 ExtendedFloatingActionButton(
                     onClick = { openSheet(null) },
                     icon = { Icon(Icons.Rounded.Add, null) },
@@ -242,6 +271,7 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
+                }
             }
         },
     ) { padding ->
@@ -263,7 +293,7 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
             }
             composable("activity") { ActivityScreen(vm, onEdit = { openSheet(it) }) }
             composable("budgets") { BudgetsScreen(vm) }
-            composable("goals") { GoalsScreen(vm) }
+            composable("goals") { PlansScreen(vm) }
             composable("insights") { InsightsScreen(vm, onUpgrade = { nav.navigate("premium") }) }
             composable("settings") {
                 SettingsScreen(
@@ -284,7 +314,7 @@ fun SpendwiseApp(vm: MainViewModel, openAdd: Boolean, onAddHandled: () -> Unit) 
     }
 
     if (sheetOpen) {
-        TransactionSheet(vm = vm, existing = editing, onDismiss = { sheetOpen = false })
+        TransactionSheet(vm = vm, existing = editing, onDismiss = { sheetOpen = false }, startVoice = voiceStart)
     }
 
     androidx.compose.animation.AnimatedVisibility(

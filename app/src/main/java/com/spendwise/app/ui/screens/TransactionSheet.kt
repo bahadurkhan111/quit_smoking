@@ -15,6 +15,15 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import android.speech.RecognizerIntent
+import com.spendwise.app.input.ReceiptScanner
+import com.spendwise.app.input.VoiceParser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,8 +50,9 @@ private const val DAY_MS = 86_400_000L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
+fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit, startVoice: Boolean = false) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val currency by vm.currency.collectAsState()
 
@@ -60,7 +70,6 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
     var rateState by remember { mutableStateOf("") }
     var currencyMenu by remember { mutableStateOf(false) }
     val premium = rememberPremium()
-    val context = androidx.compose.ui.platform.LocalContext.current
     val isForeign = txCurrency != currency
     LaunchedEffect(txCurrency) {
         if (txCurrency != currency && !(foreignExisting && txCurrency == existing?.origCurrency)) {
@@ -89,6 +98,87 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
     }
 
+    // ---- voice and receipt input ----
+    var heard by remember { mutableStateOf<String?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanMenu by remember { mutableStateOf(false) }
+    var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val text = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (text.isNullOrBlank()) return@rememberLauncherForActivityResult
+        val r = VoiceParser.parse(text)
+        heard = "Heard: \u201C$text\u201D"
+        if (r.isIncome != isIncome) {
+            isIncome = r.isIncome
+            categoryKey = if (r.isIncome) "SALARY" else "FOOD"
+        }
+        r.category?.let { categoryKey = it }
+        r.amount?.let {
+            amount = Fmt.plain(it)
+            amountError = false
+        }
+        if (r.note.isNotBlank()) note = r.note
+        if (r.amount == null) toast("Didn't catch an amount. Type it in, or try again like \u201C500 chai\u201D.")
+    }
+
+    fun listen() {
+        val intent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say it like \u201C500 chai\u201D or \u201Csalary 1 lakh received\u201D")
+        try {
+            voiceLauncher.launch(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            toast("Voice input needs the Google app. Install or update it from the Play Store.")
+        }
+    }
+
+    fun readReceipt(uri: android.net.Uri) {
+        scanning = true
+        scope.launch {
+            val r = runCatching { ReceiptScanner.scan(context, uri) }.getOrNull()
+            scanning = false
+            if (r == null) {
+                toast("Couldn't read that photo. Try again in better light.")
+                return@launch
+            }
+            isIncome = false
+            categoryKey = r.category ?: categoryKey.takeIf { !Categories.of(it).income } ?: "SHOPPING"
+            r.amount?.let {
+                amount = Fmt.plain(it)
+                amountError = false
+            }
+            r.merchant?.let { note = it }
+            r.date?.let { date = it }
+            heard = "Scanned receipt" + (r.merchant?.let { " from $it" } ?: "") + ". Check the details."
+            if (r.amount == null) toast("Couldn't find the total. Please type it in.")
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) photoUri?.let { readReceipt(it) }
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { readReceipt(it) }
+    }
+
+    fun takePhoto() {
+        val file = java.io.File(context.cacheDir, "receipt-${System.currentTimeMillis()}.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        photoUri = uri
+        runCatching { cameraLauncher.launch(uri) }.onFailure { toast("No camera app found.") }
+    }
+
+    LaunchedEffect(Unit) {
+        if (startVoice && existing == null) {
+            kotlinx.coroutines.delay(250)
+            listen()
+        }
+    }
+
     val accent = if (isIncome) IncomeGreen else ExpenseRed
     val categories = if (isIncome) Categories.income else Categories.expense
 
@@ -114,6 +204,49 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
                     }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = ExpenseRed)
                     }
+                }
+            }
+            if (existing == null) {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickInput(Icons.Rounded.Mic, "Speak", Modifier.weight(1f), onClick = { listen() })
+                    Box(Modifier.weight(1f)) {
+                        QuickInput(
+                            Icons.Rounded.CameraAlt,
+                            if (scanning) "Reading\u2026" else "Scan receipt",
+                            Modifier.fillMaxWidth(),
+                            loading = scanning,
+                            onClick = { if (!scanning) scanMenu = true },
+                        )
+                        DropdownMenu(expanded = scanMenu, onDismissRequest = { scanMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Take a photo") },
+                                leadingIcon = { Icon(Icons.Rounded.CameraAlt, null) },
+                                onClick = { scanMenu = false; takePhoto() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Choose from gallery") },
+                                leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, null) },
+                                onClick = {
+                                    scanMenu = false
+                                    galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            )
+                        }
+                    }
+                }
+                heard?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -397,5 +530,33 @@ fun TransactionSheet(vm: MainViewModel, existing: Txn?, onDismiss: () -> Unit) {
         ) {
             DatePicker(state = pickerState)
         }
+    }
+}
+
+@Composable
+private fun QuickInput(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier,
+    loading: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+        } else {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }

@@ -23,6 +23,8 @@ data class BackupContents(
     val recurring: List<Recurring>,
     val categories: List<CustomCategory>,
     val exportedAt: Long,
+    val debts: List<Debt> = emptyList(),
+    val committees: List<Committee> = emptyList(),
 )
 
 /**
@@ -44,6 +46,8 @@ object Backup {
             .put("goals", JSONArray(dao.allGoals().map { it.toJson() }))
             .put("recurring", JSONArray(dao.recurringNow().map { it.toJson() }))
             .put("categories", JSONArray(dao.allCategories().map { it.toJson() }))
+            .put("debts", JSONArray(dao.allDebts().map { it.toJson() }))
+            .put("committees", JSONArray(dao.allCommittees().map { it.toJson() }))
         val plain = root.toString()
         return if (password.isNullOrEmpty()) plain else encrypt(plain, password)
     }
@@ -85,6 +89,21 @@ object Backup {
                 CustomCategory(it.getLong("id"), it.getString("name"), it.getBoolean("isIncome"), it.getString("icon"), it.getLong("color"))
             },
             exportedAt = root.optLong("exportedAt"),
+            debts = root.optJSONArray("debts").objects().map {
+                Debt(
+                    id = it.getLong("id"), person = it.getString("person"), amount = it.getDouble("amount"),
+                    repaid = it.optDouble("repaid", 0.0), lent = it.getBoolean("lent"), note = it.optString("note"),
+                    dueDate = it.optLong("dueDate"), createdAt = it.optLong("createdAt"), settled = it.optBoolean("settled"),
+                )
+            },
+            committees = root.optJSONArray("committees").objects().map {
+                Committee(
+                    id = it.getLong("id"), name = it.getString("name"), monthly = it.getDouble("monthly"),
+                    members = it.getInt("members"), startMonth = it.getString("startMonth"), myTurn = it.getInt("myTurn"),
+                    payDay = it.getInt("payDay"), paidCount = it.optInt("paidCount"), lastPaid = it.optString("lastPaid"),
+                    payoutReceived = it.optBoolean("payoutReceived"),
+                )
+            },
         )
     }
 
@@ -93,6 +112,9 @@ object Backup {
         val dao = db.dao()
         db.withTransaction {
             dao.clearTxns(); dao.clearBudgets(); dao.clearGoals(); dao.clearRecurring(); dao.clearCategories()
+            dao.clearDebts(); dao.clearCommittees()
+            dao.upsertDebts(contents.debts)
+            dao.upsertCommittees(contents.committees)
             dao.upsertCategories(contents.categories)
             dao.upsertTxns(contents.txns)
             dao.upsertBudgets(contents.budgets)
@@ -154,6 +176,15 @@ object Backup {
     private fun Recurring.toJson() = JSONObject()
         .put("id", id).put("amount", amount).put("isIncome", isIncome).put("category", category).put("note", note)
         .put("frequency", frequency).put("nextDate", nextDate).put("anchorDay", anchorDay).put("active", active)
+
+    private fun Debt.toJson() = JSONObject()
+        .put("id", id).put("person", person).put("amount", amount).put("repaid", repaid).put("lent", lent)
+        .put("note", note).put("dueDate", dueDate).put("createdAt", createdAt).put("settled", settled)
+
+    private fun Committee.toJson() = JSONObject()
+        .put("id", id).put("name", name).put("monthly", monthly).put("members", members).put("startMonth", startMonth)
+        .put("myTurn", myTurn).put("payDay", payDay).put("paidCount", paidCount).put("lastPaid", lastPaid)
+        .put("payoutReceived", payoutReceived)
 
     private fun CustomCategory.toJson() = JSONObject()
         .put("id", id).put("name", name).put("isIncome", isIncome).put("icon", icon).put("color", color)
