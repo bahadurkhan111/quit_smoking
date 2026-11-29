@@ -216,7 +216,7 @@ fun SettingsScreen(
         }
 
         AppCard(padding = 8.dp) {
-            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.3", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.4", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
         }
     }
 

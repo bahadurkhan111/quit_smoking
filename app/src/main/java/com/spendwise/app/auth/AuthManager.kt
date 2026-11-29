@@ -6,8 +6,9 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -79,18 +80,28 @@ object AuthManager {
     suspend fun signInWithGoogle(activity: Activity) {
         val clientIdRes = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)
         if (!available || clientIdRes == 0) throw AuthError("Google sign-in isn't set up yet.")
-        val option = GetGoogleIdOption.Builder()
-            .setServerClientId(activity.getString(clientIdRes))
-            .setFilterByAuthorizedAccounts(false)
-            .setAutoSelectEnabled(false)
-            .build()
+        // The "Sign in with Google" option always shows Google's account picker
+        // (and lets people add an account), unlike the one-tap bottom sheet.
+        val option = GetSignInWithGoogleOption.Builder(activity.getString(clientIdRes)).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = try {
             CredentialManager.create(activity).getCredential(activity, request).credential
         } catch (e: GetCredentialCancellationException) {
             throw AuthError("")
         } catch (e: NoCredentialException) {
-            throw AuthError("No Google account found on this phone.")
+            throw AuthError(
+                "Google couldn't verify this copy of the app. Make sure the app's SHA-1 fingerprint is added in Firebase, " +
+                    "and that you installed a build signed with your release key.",
+            )
+        } catch (e: GetCredentialException) {
+            val detail = e.errorMessage?.toString().orEmpty()
+            throw AuthError(
+                if (detail.contains("28444") || detail.contains("developer", ignoreCase = true)) {
+                    "Google sign-in isn't fully set up yet (fingerprint missing in Firebase). Use email for now."
+                } else {
+                    "Google sign-in didn't work. Try email instead."
+                },
+            )
         } catch (e: Exception) {
             throw AuthError("Google sign-in didn't work. Try email instead.")
         }
