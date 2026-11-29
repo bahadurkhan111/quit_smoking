@@ -23,8 +23,10 @@ jobs:
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/release-key.jks.enc -out app/release-key.jks -pass env:SPENDWISE_KEY_PASSWORD
             echo "Release key unlocked"
           else
-            echo "No SPENDWISE_KEY_PASSWORD secret: building with the debug key"
+            echo "::error::SPENDWISE_KEY_PASSWORD secret is missing, so the build can't be signed with the release key"
+            exit 1
           fi
+          keytool -list -keystore app/release-key.jks -storepass "$SPENDWISE_KEY_PASSWORD" -alias spendwise > /dev/null
 
       - name: Build APK and app bundle
         env:
