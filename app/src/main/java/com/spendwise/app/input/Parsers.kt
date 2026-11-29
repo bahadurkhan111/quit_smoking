@@ -86,7 +86,7 @@ object VoiceParser {
             val compact = Regex("^(\\d+(?:\\.\\d+)?)(k|lakh|lac)?$").find(tok)
             val base = if (pass == 0) compact?.groupValues?.get(1)?.toDoubleOrNull() else wordNumbers[tok]?.toDouble()
             if (base != null) {
-                var value = base
+                var value: Double = base
                 used += i
                 if (pass == 0) compact?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.let { value *= multipliers[it] ?: 1.0 }
                 var j = i + 1
