@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -105,6 +107,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        lifecycleScope.launch { com.spendwise.app.link.SpendwiseHub.sync(applicationContext) }
         val away = System.currentTimeMillis() - lastStopped
         if (lockEnabled() && lastStopped > 0 && away > RELOCK_AFTER_MS && !authenticating) {
             locked.value = true

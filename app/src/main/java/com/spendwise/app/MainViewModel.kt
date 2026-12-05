@@ -91,7 +91,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         month.value = month.value.plusMonths(by)
     }
 
-    fun saveTxn(txn: Txn) = viewModelScope.launch { dao.upsertTxn(txn) }
+    fun saveTxn(txn: Txn) = viewModelScope.launch { dao.upsertTxn(txn); hyphae() }
+
+    /** Sends recent spending to Hyphae, when the user turned that on. */
+    fun hyphae(onDone: (Int) -> Unit = {}) = viewModelScope.launch { onDone(com.spendwise.app.link.SpendwiseHub.sync(getApplication())) }
 
     /** Saves a new transaction and sets it to repeat from its date onwards. */
     fun saveRepeatingTxn(txn: Txn, frequency: Frequency) = viewModelScope.launch {
@@ -171,7 +174,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateCategory(category: CustomCategory) = viewModelScope.launch { dao.upsertCategory(category) }
     fun deleteCategory(category: CustomCategory) = viewModelScope.launch { dao.deleteCategory(category) }
-    fun deleteTxn(txn: Txn) = viewModelScope.launch { dao.deleteTxn(txn) }
+    fun deleteTxn(txn: Txn) = viewModelScope.launch { dao.deleteTxn(txn); hyphae() }
 
     fun saveBudget(category: String, limit: Double) =
         viewModelScope.launch { dao.upsertBudget(Budget(category, limit)) }
@@ -274,6 +277,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         dao.insertTxns(list)
+        hyphae()
         dao.upsertBudget(Budget(OVERALL, 120000.0))
         dao.upsertBudget(Budget(TxCategory.FOOD.name, 12000.0))
         dao.upsertBudget(Budget(TxCategory.GROCERIES.name, 15000.0))

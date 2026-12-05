@@ -212,6 +212,7 @@ fun SettingsScreen(
                 })
             }
             SettingRow(Icons.Rounded.Widgets, Color(0xFFEC4899), "Home screen widget", "Long-press your home screen, tap Widgets, find Spendwise") {}
+            HyphaeRow(vm)
         }
 
         AppCard(padding = 8.dp) {
@@ -236,7 +237,7 @@ fun SettingsScreen(
         }
 
         AppCard(padding = 8.dp) {
-            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.5", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
+            SettingRow(Icons.Rounded.Info, MaterialTheme.colorScheme.primary, "Spendwise 1.6", "Your data stays on this device. No account, no tracking. Exchange rates come from open.er-api.com.") {}
         }
     }
 
@@ -272,5 +273,38 @@ private fun SettingRow(icon: ImageVector, color: Color, title: String, subtitle:
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+
+/** Send spending to Hyphae, the Celium Labs memory app, when it's on this phone. */
+@Composable
+private fun HyphaeRow(vm: MainViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (!com.spendwise.app.link.HyphaeLink.installed(context)) return
+    var on by remember { mutableStateOf(com.spendwise.app.link.HyphaeLink.enabled(context) && com.spendwise.app.link.HyphaeLink.status(context) == "approved") }
+    val connect = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) {
+            com.spendwise.app.link.HyphaeLink.setEnabled(context, true); on = true
+            vm.hyphae { n -> if (n >= 0) Toast.makeText(context, "Sent to Hyphae", Toast.LENGTH_SHORT).show() }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconBadge(Icons.Rounded.AutoAwesome, Color(0xFF22C55E), size = 40.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Send to Hyphae", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Ask Hyphae about your spending alongside everything else. Phone to phone, never online.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = on, onCheckedChange = { want ->
+            if (!want) { com.spendwise.app.link.HyphaeLink.setEnabled(context, false); on = false }
+            else if (com.spendwise.app.link.HyphaeLink.status(context) == "approved") {
+                com.spendwise.app.link.HyphaeLink.setEnabled(context, true); on = true; vm.hyphae()
+            } else runCatching { connect.launch(com.spendwise.app.link.HyphaeLink.connectIntent()) }
+                .onFailure { Toast.makeText(context, "Update Hyphae to connect", Toast.LENGTH_SHORT).show() }
+        })
     }
 }
